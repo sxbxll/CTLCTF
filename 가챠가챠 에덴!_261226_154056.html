@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>가챠가챠 에덴!</title>
+<style>
+:root{--bg:#f4f1ed;--paper:#fffdfa;--ink:#292824;--muted:#817c73;--line:#e8e1d8;--accent:#756b91;--accent2:#e9e3f2}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;display:grid;place-items:center;padding:22px}
+main{width:min(520px,100%)}
+header{text-align:center;margin-bottom:22px}
+.eyebrow{font-size:11px;letter-spacing:.18em;color:var(--accent);font-weight:800}
+h1{font-size:clamp(27px,5vw,36px);margin:7px 0 5px;letter-spacing:-.05em}
+.sub{color:var(--muted);font-size:14px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:0 8px 25px #3c30200a}
+.timerbox{background:#f1edf6;border-radius:15px;padding:19px;text-align:center}
+.timer-label{font-size:12px;color:var(--muted)}
+.timer{font-size:34px;font-weight:800;letter-spacing:.04em;color:var(--accent);font-variant-numeric:tabular-nums;margin:5px 0}
+.status{font-size:12px;color:var(--muted)}
+button{width:100%;border:0;border-radius:12px;padding:15px;font:inherit;font-weight:800;cursor:pointer;background:var(--accent);color:white;margin-top:17px}
+button:disabled{opacity:.42;cursor:not-allowed}
+.result{margin-top:17px;min-height:125px;border:1px dashed #d6ccdf;border-radius:15px;padding:20px;background:#fcfaff;display:grid;place-items:center;text-align:center}
+.result strong{font-size:23px;word-break:keep-all}
+.placeholder{font-size:13px;color:#aaa6a0}
+.note{font-size:11px;color:var(--muted);line-height:1.7;text-align:center;margin:15px 4px 0}
+footer{text-align:center;color:#aaa39a;font-size:11px;margin-top:17px}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="eyebrow">ROLEPLAY TOOL / GACHA</div>
+ <h1>호감 물품 가챠</h1>
+ <div class="sub">어떤 캐릭터의 호감 아이템일까요?</div>
+</header>
+<section class="panel">
+ <div class="timerbox">
+  <div class="timer-label">다음 가챠까지</div>
+  <div class="timer" id="timer">00:00:00</div>
+  <div class="status" id="status">가챠 기회를 사용할 수 있어요.</div>
+ </div>
+ <button id="drawBtn">호감 물품 뽑기</button>
+ <div class="result" id="result" aria-live="polite">
+  <div class="placeholder">추첨 결과가 이곳에 표시됩니다.</div>
+ </div>
+ <div class="note">가챠 기회는 3시간마다 한 번 충전됩니다.<br>중복 결과도 나올 수 있습니다.</div>
+</section>
+<footer>가챠 이용 정보는 현재 사용 중인 브라우저에 저장됩니다.</footer>
+</main>
+<script>
+/*
+ * 호감 아이템 설정 구역
+ * 캐릭터별 물품을 아래 배열에 직접 추가해 주세요.
+ * 추첨 시 캐릭터 구분 없이 모든 물품을 하나의 목록으로 합쳐 뽑습니다.
+ * 같은 물품을 여러 번 적으면 그만큼 당첨 확률이 높아집니다.
+ */
+const ITEM_POOLS = {
+  "백유아" : ["비녀"],
+  "션시우렌": ["만년필"],
+  "오브": ["옅은 청록빛 리본"],
+  "데": ["만년필"],
+  "진": ["사과"],
+  "아이": ["책"],
+  "메테": ["성냥"],
+  "로잘린": ["꽃"],
+  "유티 프란체스카": ["낡은 헝겊 인형"],
+  "엘피스 카르테리아": ["문양이 그려진 손수건"],
+  "아리스": ["회중시계"],
+  "프레": ["스노우볼"],
+  "오즈": ["머리끈 길이의 밧줄"],
+  "미카": ["시계"],
+  "제이든": ["고무 오리"],
+  "테오도르 데 브뤼엘": ["잉크병"]
+};
+
+// 가챠 간격: 3시간
+const COOLDOWN_MS = 3 * 60 * 60 * 1000;
+
+// 같은 브라우저에서는 페이지를 닫아도 타이머가 유지됩니다.
+const STORAGE_KEY = "roleplay_affection_gacha_next_draw_v1";
+
+const $ = id => document.getElementById(id);
+const allItems = Object.values(ITEM_POOLS).flat().filter(
+  item => typeof item === "string" && item.trim().length > 0
+);
+
+function getNextDrawAt() {
+  const saved = Number(localStorage.getItem(STORAGE_KEY));
+  return Number.isFinite(saved) ? saved : 0;
+}
+
+function formatTime(milliseconds) {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainder = seconds % 60;
+  return [hours, minutes, remainder]
+    .map(value => String(value).padStart(2, "0"))
+    .join(":");
+}
+
+function updateTimer() {
+  const remaining = getNextDrawAt() - Date.now();
+  $("timer").textContent = formatTime(remaining);
+  $("status").textContent = remaining > 0
+    ? "다음 가챠 기회가 충전될 때까지 기다려 주세요."
+    : "가챠 기회를 사용할 수 있어요.";
+  $("drawBtn").disabled = remaining > 0 || allItems.length === 0;
+  if (allItems.length === 0) {
+    $("status").textContent = "등록된 호감 물품이 없습니다.";
+  }
+}
+
+function draw() {
+  if (Date.now() < getNextDrawAt()) return;
+  if (allItems.length === 0) {
+    $("result").innerHTML = '<div class="placeholder">등록된 호감 물품이 없습니다.</div>';
+    return;
+  }
+
+  const chosen = allItems[Math.floor(Math.random() * allItems.length)];
+  localStorage.setItem(STORAGE_KEY, String(Date.now() + COOLDOWN_MS));
+  $("result").innerHTML = "";
+  const result = document.createElement("strong");
+  result.textContent = chosen;
+  $("result").appendChild(result);
+  updateTimer();
+}
+
+$("drawBtn").addEventListener("click", draw);
+updateTimer();
+setInterval(updateTimer, 250);
+</script>
+</body>
+</html>
